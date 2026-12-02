@@ -214,11 +214,26 @@ void nested (void)
 void arrays (void)
 {
     struct infovec *iv;
+    pmix_proc_t procs[2];
     pmix_proc_info_t *table;
     pmix_info_t *info;
+    pmix_proc_t *cpy;
 
     if (!(iv = infovec_create ()))
         BAIL_OUT ("infovec_create failed");
+
+    ok (infovec_set_size (iv, "size", 42) == 0,
+        "infovec_set_size works");
+
+    memset (procs, 0, sizeof (procs));
+    strcpy (procs[0].nspace, "foo");
+    procs[0].rank = 7;
+    strcpy (procs[1].nspace, "bar");
+    procs[1].rank = 3;
+    ok (infovec_set_proc_array (iv, "procs", procs, 2) == 0,
+        "infovec_set_proc_array works");
+    ok (infovec_set_proc_array (iv, "empty", NULL, 0) == 0,
+        "infovec_set_proc_array works with no procs");
 
     if (!(table = calloc (1, sizeof (*table)))
         || !(table[0].hostname = strdup ("host"))
@@ -228,11 +243,29 @@ void arrays (void)
         "infovec_set_proc_table_new works");
 
     info = infovec_info (iv);
-    ok (info[0].value.type == PMIX_DATA_ARRAY
-        && info[0].value.data.darray->type == PMIX_PROC_INFO
-        && info[0].value.data.darray->size == 1,
+    ok (info[0].value.type == PMIX_SIZE && info[0].value.data.size == 42,
+        "size has expected value");
+    cpy = info[1].value.data.darray->array;
+    ok (info[1].value.type == PMIX_DATA_ARRAY
+        && info[1].value.data.darray->type == PMIX_PROC
+        && info[1].value.data.darray->size == 2
+        && cpy[0].rank == 7
+        && !strcmp (cpy[0].nspace, "foo")
+        && cpy[1].rank == 3
+        && !strcmp (cpy[1].nspace, "bar"),
+        "proc array has the procs in order");
+    ok (info[2].value.data.darray->size == 0,
+        "empty proc array has size 0");
+    ok (info[3].value.data.darray->type == PMIX_PROC_INFO
+        && info[3].value.data.darray->size == 1,
         "table has expected type and size");
 
+    errno = 0;
+    ok (infovec_set_size (NULL, "foo", 42) < 0 && errno == EINVAL,
+        "infovec_set_size iv=NULL fails with EINVAL");
+    errno = 0;
+    ok (infovec_set_proc_array (iv, "foo", NULL, 1) < 0 && errno == EINVAL,
+        "infovec_set_proc_array procs=NULL nprocs=1 fails with EINVAL");
     errno = 0;
     ok (infovec_set_proc_table_new (iv, "foo", NULL, 1) < 0 && errno == EINVAL,
         "infovec_set_proc_table_new table=NULL fails with EINVAL");

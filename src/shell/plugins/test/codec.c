@@ -171,6 +171,18 @@ void check_value ()
     codec_value_release (&val2);
     json_decref (o);
 
+    val.type = PMIX_BYTE_OBJECT;
+    val.data.bo.bytes = "a\0b";
+    val.data.bo.size = 3;
+    o = codec_value_encode (&val);
+    ok (codec_value_decode (o, &val2) == 0
+        && val2.type == PMIX_BYTE_OBJECT
+        && val2.data.bo.size == 3
+        && !memcmp (val2.data.bo.bytes, "a\0b", 3),
+        "codec_value_encode/decode works for byte object");
+    codec_value_release (&val2);
+    json_decref (o);
+
     pmix_proc_t procs[2];
     pmix_data_array_t darray;
 

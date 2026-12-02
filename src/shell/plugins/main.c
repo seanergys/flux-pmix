@@ -840,7 +840,7 @@ static int px_init (flux_plugin_t *p,
         return -1;
     }
     server_callbacks.module.job_control = jobctl_server_cb;
-    if (!(px->query = query_create (shell, px->it))) {
+    if (!(px->query = query_create (shell, px->it, px->psets))) {
         shell_log_error ("could not create query handler");
         return -1;
     }

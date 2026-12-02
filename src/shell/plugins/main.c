@@ -52,6 +52,7 @@
 #include "dmodex.h"
 #include "query.h"
 #include "alloc.h"
+#include "pubsub.h"
 #include "capture.h"
 #include "log.h"
 #include "topo.h"
@@ -74,6 +75,7 @@ struct px {
     struct dmodex *dmodex;
     struct query *query;
     struct alloc *alloc;
+    struct pubsub *pubsub;
     const char *wire;       // pmix.wire option, or NULL
     struct capture *capture;
     struct log *log;
@@ -108,6 +110,7 @@ static void px_destroy (struct px *px)
         dmodex_destroy (px->dmodex);
         query_destroy (px->query);
         alloc_destroy (px->alloc);
+        pubsub_destroy (px->pubsub);
         log_destroy (px->log);
         capture_destroy (px->capture);
         interthread_destroy (px->it);
@@ -823,6 +826,13 @@ static int px_init (flux_plugin_t *p,
         return -1;
     }
     server_callbacks.module.direct_modex = dmodex_server_cb;
+    if (!(px->pubsub = pubsub_create (shell, px->it))) {
+        shell_log_error ("could not create publish/lookup handler");
+        return -1;
+    }
+    server_callbacks.module.publish = pubsub_publish_server_cb;
+    server_callbacks.module.lookup = pubsub_lookup_server_cb;
+    server_callbacks.module.unpublish = pubsub_unpublish_server_cb;
     if (!(px->query = query_create (shell, px->it))) {
         shell_log_error ("could not create query handler");
         return -1;
@@ -1166,12 +1176,14 @@ static int px_exit (flux_plugin_t *p,
 
     if (!(px = flux_plugin_aux_get (p, "px")))
         return 0; // plugin disabled
+    pubsub_shell_exit (px->pubsub);
     log_summary (px->log);
     return 0;
 }
 
 /* A local task exited.  Answer requests from other shells for its
  * data.  If the task did not commit, they could wait until the job ends.
+ * Also drop the data that the task published for its own lifetime.
  */
 static int px_task_exit (flux_plugin_t *p,
                          const char *topic,
@@ -1190,6 +1202,7 @@ static int px_task_exit (flux_plugin_t *p,
         || flux_shell_task_info_unpack (task, "{s:i}", "rank", &rank) < 0)
         return -1;
     dmodex_task_exit (px->dmodex, rank);
+    pubsub_task_exit (px->pubsub, rank);
     return 0;
 }
 

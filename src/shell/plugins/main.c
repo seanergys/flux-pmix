@@ -47,6 +47,7 @@
 #include "maps.h"
 #include "interthread.h"
 #include "fence.h"
+#include "group.h"
 #include "abort.h"
 #include "notify.h"
 #include "dmodex.h"
@@ -68,6 +69,7 @@ struct px {
     bool server_initialized;
     struct interthread *it;
     struct fence *fence;
+    struct group *group;    // NULL if openpmix is too old
     struct abort *abort;
     struct notify *notify;
     struct dmodex *dmodex;
@@ -103,6 +105,9 @@ static void px_destroy (struct px *px)
         }
         abort_destroy (px->abort);
         fence_destroy (px->fence);
+#if HAVE_PMIX_SERVER_GROUP
+        group_destroy (px->group);
+#endif
         dmodex_destroy (px->dmodex);
         query_destroy (px->query);
         log_destroy (px->log);
@@ -918,6 +923,17 @@ static int px_init (flux_plugin_t *p,
                          strerror (errno));
         return -1;
     }
+#if HAVE_PMIX_SERVER_GROUP
+    /* A client before 6.0 misreads the context ID of a group.  With
+     * openpmix 7.0, only pmix.legacy=off keeps it out.  See group.c.
+     */
+    bool assign_ok = runtime_major () < 7 || !strcmp (legacy, "off");
+    if (!(px->group = group_create (p, px->it, exchange_k, assign_ok))) {
+        shell_log_error ("could not create group handler");
+        return -1;
+    }
+    server_callbacks.module.group = group_server_cb;
+#endif
     if (store && setenv ("PMIX_MCA_gds", store, 1) < 0) {
         shell_log_error ("setenv PMIX_MCA_gds: %s", strerror (errno));
         return -1;

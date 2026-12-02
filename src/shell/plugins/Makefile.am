@@ -28,6 +28,8 @@ pmix_la_SOURCES = \
 	jobdict.c \
 	fence.h \
 	fence.c \
+	group.h \
+	group.c \
 	abort.h \
 	abort.c \
 	notify.h \

@@ -26,12 +26,14 @@ check_PROGRAMS = \
 	requests \
 	query \
 	alloc \
+	pubsub \
 	topo \
 	mpi_version
 
 if HAVE_MPI
 check_PROGRAMS += \
 	mpi_hello \
+	mpi_name \
 	mpi_abort \
 	mpi_pingpong \
 	mpi_sessions
@@ -89,11 +91,17 @@ query_LDADD = $(test_ldadd)
 alloc_SOURCES = alloc.c
 alloc_LDADD = $(test_ldadd)
 
+pubsub_SOURCES = pubsub.c
+pubsub_LDADD = $(test_ldadd)
+
 topo_SOURCES = topo.c
 topo_LDADD = $(test_ldadd) $(HWLOC_LIBS)
 
 mpi_hello_SOURCES = mpi_hello.c
 mpi_hello_LDADD = $(test_ldadd)
+
+mpi_name_SOURCES = mpi_name.c
+mpi_name_LDADD = $(test_ldadd)
 
 mpi_version_SOURCES = mpi_version.c
 mpi_version_LDADD = $(test_ldadd)

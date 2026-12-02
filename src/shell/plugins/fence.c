@@ -47,9 +47,7 @@
 #include "config.h"
 #endif
 #include <string.h>
-#include <stdarg.h>
 #include <stdint.h>
-#include <inttypes.h>
 #include <jansson.h>
 #include <flux/core.h>
 #include <flux/shell.h>
@@ -60,6 +58,7 @@
 
 #include "codec.h"
 #include "interthread.h"
+#include "jobdict.h"
 
 #include "fence.h"
 
@@ -148,51 +147,6 @@ static struct fence_call *calls_pop (struct fence *fx, const char *tag)
         }
     }
     return NULL;
-}
-
-/* Call a jobdict topic through the plugin stack.
- * On success, return 0.  If argsp is set, the caller gets the args and
- * must destroy them.  On failure, log the errmsg from jobdict and
- * return -1.
- */
-static int jobdict_call (struct fence *fx,
-                         const char *topic,
-                         flux_plugin_arg_t **argsp,
-                         const char *fmt,
-                         ...)
-{
-    flux_plugin_arg_t *args;
-    const char *errmsg = NULL;
-    va_list ap;
-    int rc;
-
-    if (!(args = flux_plugin_arg_create ())) {
-        shell_warn ("%s: error creating args", topic);
-        return -1;
-    }
-    va_start (ap, fmt);
-    rc = flux_plugin_arg_vpack (args, FLUX_PLUGIN_ARG_IN, fmt, ap);
-    va_end (ap);
-    if (rc < 0) {
-        shell_warn ("%s: error packing args", topic);
-        goto error;
-    }
-    if (flux_shell_plugstack_call (fx->shell, topic, args) < 0) {
-        (void)flux_plugin_arg_unpack (args,
-                                      FLUX_PLUGIN_ARG_OUT,
-                                      "{s:s}",
-                                      "errmsg", &errmsg);
-        shell_warn ("%s: %s", topic, errmsg ? errmsg : "failed");
-        goto error;
-    }
-    if (argsp)
-        *argsp = args;
-    else
-        flux_plugin_arg_destroy (args);
-    return 0;
-error:
-    flux_plugin_arg_destroy (args);
-    return -1;
 }
 
 /* Concatenate the blobs in result into one buffer.  The caller must
@@ -402,25 +356,6 @@ error:
     return NULL;
 }
 
-/* The maximum length of a rank set in a tag.  If a set is longer, for
- * example the node roots of a large communicator, the tag has a hash
- * of the set.
- */
-#define TAG_SET_MAX 64
-
-/* 64-bit FNV-1a.
- */
-static uint64_t hash_str (const char *s)
-{
-    uint64_t h = 0xcbf29ce484222325ULL;
-
-    while (*s) {
-        h ^= (unsigned char)*s++;
-        h *= 0x100000001b3ULL;
-    }
-    return h;
-}
-
 /* Create the exchange tag for a fence over ranks.  If ranks is NULL,
  * the fence is over all ranks.  The tag is the set of ranks and a
  * sequence number for that set.  If the set is long, the tag has a
@@ -431,9 +366,9 @@ static uint64_t hash_str (const char *s)
 static char *tag_create (struct fence *fx, const struct idset *ranks)
 {
     char *set = NULL;
+    char *tag_set = NULL;
     char *tag = NULL;
     int seq;
-    int rc;
 
     if (ranks) {
         if (!(set = idset_encode (ranks, IDSET_FLAG_RANGE)))
@@ -443,13 +378,12 @@ static char *tag_create (struct fence *fx, const struct idset *ranks)
         return NULL;
     if ((seq = seq_next (fx, set)) < 0)
         goto done;
-    if (strlen (set) <= TAG_SET_MAX)
-        rc = asprintf (&tag, "%s:%d", set, seq);
-    else
-        rc = asprintf (&tag, "#%016" PRIx64 ":%d", hash_str (set), seq);
-    if (rc < 0)
+    if (!(tag_set = jobdict_tag_set (set)))
+        goto done;
+    if (asprintf (&tag, "%s:%d", tag_set, seq) < 0)
         tag = NULL;
 done:
+    free (tag_set);
     free (set);
     return tag;
 }
@@ -524,7 +458,7 @@ static void fence_shell_cb (const flux_msg_t *msg, void *arg)
     /* Put the blob.  If the fence does not collect data, put an empty
      * blob instead.
      */
-    if (jobdict_call (fx,
+    if (jobdict_call (fx->shell,
                       "jobdict.put",
                       NULL,
                       "{s:s s:s s:O}",
@@ -538,7 +472,7 @@ static void fence_shell_cb (const flux_msg_t *msg, void *arg)
      * The fence must be in the list before the exit callback runs.
      */
     calls_push (fx, fxcall);
-    if (jobdict_call (fx,
+    if (jobdict_call (fx->shell,
                       "jobdict.exchange",
                       NULL,
                       "{s:s s:s s:s? s:s}",
@@ -636,8 +570,6 @@ struct fence *fence_create (flux_plugin_t *p,
 {
     flux_shell_t *shell = flux_plugin_get_shell (p);
     struct fence *fx;
-    flux_plugin_arg_t *args;
-    const char *name = NULL;
     flux_jobid_t id;
 
     if (!(fx = calloc (1, sizeof (*fx))))
@@ -664,28 +596,8 @@ struct fence *fence_create (flux_plugin_t *p,
                                  exchange_exit_cb,
                                  fx) < 0)
         goto error;
-    /* flux_shell_plugstack_call() succeeds when no plugin handles the
-     * topic.  The jobdict plugin sets name in the OUT args to show that
-     * it handled jobdict.create.  If name is not set, the flux-shell has
-     * no jobdict plugin.  flux-core 0.91.0 added it.
-     */
-    if (jobdict_call (fx,
-                      "jobdict.create",
-                      &args,
-                      "{s:s s:i}",
-                      "name", FENCE_JOBDICT,
-                      "k", k) < 0)
+    if (jobdict_create (shell, FENCE_JOBDICT, k) < 0)
         goto error;
-    (void)flux_plugin_arg_unpack (args,
-                                  FLUX_PLUGIN_ARG_OUT,
-                                  "{s:s}",
-                                  "name", &name);
-    flux_plugin_arg_destroy (args);
-    if (!name) {
-        shell_log_error ("jobdict plugin not found (need flux-core >= 0.91.0)");
-        errno = ENOSYS;
-        goto error;
-    }
     global_fence_ctx = fx;
     return fx;
 error:

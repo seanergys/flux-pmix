@@ -112,6 +112,12 @@ SHELL OPTIONS
   mapping themselves when it is not provided, so there the option is
   an error.
 
+.. option:: pmix.pset.NAME=RANKS
+
+  Define a process set with the name NAME.  RANKS is an idset, for
+  example **0-3,8**.  This option can be given several times (see PROCESS
+  SETS).
+
 .. option:: pmix.exchange.k=N
 
   Set the fanout of the tree that a fence exchange runs over, as
@@ -187,6 +193,27 @@ for example::
 
 Open MPI tags its help messages.  To see them from every rank, run
 with ``--env=OMPI_MCA_opal_base_help_aggregate=0``.
+
+PROCESS SETS
+============
+
+A process set gives a name to some ranks of the job.  MPI programs that
+use Sessions can make a communicator from it.  This example runs one
+program with two sets::
+
+  $ flux run -n 8 -o pmi=pmix \
+      -o pmix.pset.ocean=0-5 -o pmix.pset.ice=6-7 ./a.out
+
+A task can also define a set with :c:func:`PMIx_Job_control` and the
+directive PMIX_JOB_CTRL_DEFINE_PSET.  The targets are the members of the
+set, in the order that the task gives.
+
+A name cannot contain a comma or start with ``mpi://``.  The shell
+treats a period in an option name as a separator, so a name with a
+period cannot be defined on the command line.
+
+Open MPI 5.0 finds the names of the sets, but cannot make a group from
+one of them because of an error in Open MPI.
 
 AUTHENTICATION
 ==============

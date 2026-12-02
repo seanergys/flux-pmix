@@ -215,12 +215,13 @@ The keys are those of section 7.1.4.
      - The server writes no rendezvous file.
 
    * - :const:`PMIX_QUERY_NUM_PSETS`, :const:`PMIX_QUERY_PSET_NAMES`
-     - no
+     - yes
      - Open MPI Sessions queries these.
 
    * - :const:`PMIX_QUERY_PSET_MEMBERSHIP`
-     - no
-     - The members of a process set.
+     - yes
+     - The members of the set that a :const:`PMIX_PSET_NAME`
+       qualifier names, in order.
 
    * - :const:`PMIX_QUERY_NAMESPACES`,
        :const:`PMIX_QUERY_NAMESPACE_INFO`
@@ -273,7 +274,7 @@ Without one the key is looked up under no rank, which matches
 nothing, and it goes to the callback, which does not answer it.
 
 MPI Sessions in Open MPI 5.0 and later queries the process set
-count and names at :func:`MPI_Session_init` and tolerates the error.
+count and names at :func:`MPI_Session_init`.
 It parses :const:`PMIX_QUERY_PSET_NAMES` as a comma separated
 string, as OpenPMIx documents it, where the Standard says an array
 of strings.  It adds :const:`PMIX_QUERY_REFRESH_CACHE`, which
@@ -412,8 +413,10 @@ Chapter 13 of the Standard, Job Management and Reporting.
      -
 
    * - :func:`PMIx_Job_control`
-     - no
-     - Open MPI sends this at startup and tolerates the error.
+     - partly
+     - :const:`PMIX_JOB_CTRL_DEFINE_PSET` needs a 4.2 server.  The
+       server itself handles the files that Open MPI asks it to remove
+       when a process exits.  Other requests are not supported.
 
    * - :func:`PMIx_Process_monitor`
      - no
@@ -436,9 +439,19 @@ Chapter 14 of the Standard, Process Sets and Groups.
      - Status
      - Notes
 
+   * - Process sets
+     - yes
+     - Defined with :option:`pmix.pset.NAME` or
+       :func:`PMIx_Job_control`.
+
+   * - :const:`PMIX_PROCESS_SET_DEFINE`
+     - yes
+     - Needs a 4.2 server.  Tasks on all nodes get this event when a
+       task defines a set.
+
    * - :const:`PMIX_PSET_NAMES`, :const:`PMIX_PSET_MEMBERS`
      - no
-     - Needs a 4.2 server.
+     - The keys that describe the sets of a process.  Use a query.
 
    * - :func:`PMIx_Group_construct`, :func:`PMIx_Group_destruct`,
        :func:`PMIx_Group_invite`, :func:`PMIx_Group_join`,
@@ -446,6 +459,12 @@ Chapter 14 of the Standard, Process Sets and Groups.
      - no
      - Needs a 4.2 server.  MPI Sessions in Open MPI 5.0 and later
        are built on groups.
+
+A process set is a name for an ordered list of ranks.  It does not
+change, and no other set in the job can have the name.  A task that
+defines a set gets its answer when the servers on all nodes have the
+set.  Thus, every task that is told the name can find it.  See PROCESS
+SETS in :man7:`flux-shell-pmix`.
 
 Fabric Support
 --------------

@@ -13,8 +13,13 @@
 
 #include <pmix.h>
 #include <pmix_server.h>
+#include <flux/shell.h>
+#include "interthread.h"
+#include "pset.h"
 
-struct query *query_create (flux_shell_t *shell, struct interthread *it);
+struct query *query_create (flux_shell_t *shell,
+                            struct interthread *it,
+                            struct psets *psets);
 void query_destroy (struct query *q);
 
 int query_server_cb (pmix_proc_t *proc,

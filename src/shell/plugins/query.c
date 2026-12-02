@@ -17,10 +17,11 @@
  * looked up on its own, so a query of several keys is answered
  * for the ones known.
  *
- * A client can send several queries in one call.  Then the entries for
- * each query are in a PMIX_QUERY_RESULTS array, which starts with the
- * qualifiers of the query.  If there is one query, the entries are not
- * in an array, because Open MPI expects that.
+ * A client can send several queries in one call, for example to get the
+ * members of two process sets.  Then the entries for each query are in a
+ * PMIX_QUERY_RESULTS array, which starts with the qualifiers of the query.
+ * If there is one query, the entries are not in an array, because Open MPI
+ * expects that.
  *
  * The answers come from the data of this shell, with one exception.
  * PMIX_QUERY_PROC_TABLE has the pids and states of all tasks, so this
@@ -51,6 +52,7 @@
 #include "codec.h"
 #include "infovec.h"
 #include "interthread.h"
+#include "pset.h"
 #include "query.h"
 
 #ifndef PMIX_QUERY_SUPPORTED_KEYS
@@ -77,6 +79,7 @@
 struct query {
     flux_shell_t *shell;
     struct interthread *it;
+    struct psets *psets;
     int shell_rank;
     int shell_size;
     int total_nprocs;
@@ -424,6 +427,26 @@ static int query_key (struct query_call *qc,
         return query_supported_keys (q, iv, key);
     if ((s = get_qualifier (query, PMIX_NSPACE)) && strcmp (s, q->nspace) != 0)
         return -1;
+    if (!strcmp (key, PMIX_QUERY_NUM_PSETS))
+        return infovec_set_size (iv, key, psets_count (q->psets));
+    if (!strcmp (key, PMIX_QUERY_PSET_NAMES)) {
+        char *names = psets_names (q->psets);
+
+        if (!names || infovec_set_str_new (iv, key, names) < 0) {
+            free (names);
+            return -1;
+        }
+        return 0;
+    }
+    if (!strcmp (key, PMIX_QUERY_PSET_MEMBERSHIP)) {
+        const pmix_proc_t *members;
+        size_t nmembers;
+
+        if (!(s = get_qualifier (query, PMIX_PSET_NAME))
+            || psets_lookup (q->psets, s, &members, &nmembers) < 0)
+            return -1;
+        return infovec_set_proc_array (iv, key, members, nmembers);
+    }
     if (!strcmp (key, PMIX_QUERY_NAMESPACES))
         return infovec_set_str (iv, key, q->nspace);
     if (!strcmp (key, PMIX_QUERY_NAMESPACE_INFO))
@@ -446,6 +469,9 @@ static int query_key (struct query_call *qc,
  */
 static const char *supported_keys[] = {
     PMIX_QUERY_SUPPORTED_KEYS,
+    PMIX_QUERY_NUM_PSETS,
+    PMIX_QUERY_PSET_NAMES,
+    PMIX_QUERY_PSET_MEMBERSHIP,
     PMIX_QUERY_NAMESPACES,
     PMIX_QUERY_NAMESPACE_INFO,
     PMIX_QUERY_LOCAL_PROC_TABLE,
@@ -722,7 +748,9 @@ void query_destroy (struct query *q)
     }
 }
 
-struct query *query_create (flux_shell_t *shell, struct interthread *it)
+struct query *query_create (flux_shell_t *shell,
+                            struct interthread *it,
+                            struct psets *psets)
 {
     struct query *q;
     flux_jobid_t id;
@@ -731,6 +759,7 @@ struct query *query_create (flux_shell_t *shell, struct interthread *it)
         return NULL;
     q->shell = shell;
     q->it = it;
+    q->psets = psets;
     if (flux_shell_info_unpack (shell,
                                 "{s:I s:i s:i s:i}",
                                 "jobid", &id,

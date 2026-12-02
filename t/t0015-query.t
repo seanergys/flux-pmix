@@ -5,7 +5,8 @@ test_description='Exercise the server query callback
 PMIx_Query_info (Standard 7.1) asks the server for a list of keys.
 The server answers what it can and hands the rest to the host
 (17.3.18).  This tests the keys that the host answers from what it knows
-about the job, and what it does with other keys.
+about the job, and what it does with other keys.  t0018-pset.t tests the
+keys for process sets.
 '
 
 . `dirname $0`/sharness.sh
@@ -111,6 +112,7 @@ test_expect_success 'query of the time that remains' '
 '
 test_expect_success 'query of the supported keys' '
 	run_timeout 30 flux run -N1 -n1 ${QUERY} pmix.qry.keys >keys.out &&
+	grep "pmix.qry.psetnum" keys.out &&
 	grep "pmix.qry.ptable" keys.out
 '
 

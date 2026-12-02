@@ -3,6 +3,7 @@
 /bizcard
 /dmodex
 /getkey
+/pset
 /mpi_abort
 /mpi_hello
 /mpi_pingpong

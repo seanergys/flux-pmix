@@ -36,6 +36,10 @@ pmix_la_SOURCES = \
 	query.c \
 	alloc.h \
 	alloc.c \
+	pset.h \
+	pset.c \
+	jobctl.h \
+	jobctl.c \
 	capture.h \
 	capture.c \
 	log.h \

@@ -52,6 +52,8 @@
 #include "dmodex.h"
 #include "query.h"
 #include "alloc.h"
+#include "pset.h"
+#include "jobctl.h"
 #include "capture.h"
 #include "log.h"
 #include "topo.h"
@@ -74,6 +76,8 @@ struct px {
     struct dmodex *dmodex;
     struct query *query;
     struct alloc *alloc;
+    struct psets *psets;
+    struct jobctl *jobctl;
     const char *wire;       // pmix.wire option, or NULL
     struct capture *capture;
     struct log *log;
@@ -108,6 +112,8 @@ static void px_destroy (struct px *px)
         dmodex_destroy (px->dmodex);
         query_destroy (px->query);
         alloc_destroy (px->alloc);
+        jobctl_destroy (px->jobctl);
+        psets_destroy (px->psets);
         log_destroy (px->log);
         capture_destroy (px->capture);
         interthread_destroy (px->it);
@@ -823,6 +829,15 @@ static int px_init (flux_plugin_t *p,
         return -1;
     }
     server_callbacks.module.direct_modex = dmodex_server_cb;
+    if (!(px->psets = psets_create (shell))) {
+        shell_log_error ("could not create process sets");
+        return -1;
+    }
+    if (!(px->jobctl = jobctl_create (shell, px->it, px->psets))) {
+        shell_log_error ("could not create job control handler");
+        return -1;
+    }
+    server_callbacks.module.job_control = jobctl_server_cb;
     if (!(px->query = query_create (shell, px->it))) {
         shell_log_error ("could not create query handler");
         return -1;
@@ -1083,6 +1098,8 @@ static int px_init (flux_plugin_t *p,
      */
     if (register_clients (px) < 0)
         goto error;
+    if (psets_register (px->psets) < 0)
+        return -1;
     return 0;
 error:
     infovec_destroy (iv);

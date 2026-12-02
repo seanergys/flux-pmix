@@ -2,6 +2,7 @@
 /barrier
 /bizcard
 /getkey
+/group
 /mpi_abort
 /mpi_hello
 /mpi_pingpong

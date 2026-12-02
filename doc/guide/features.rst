@@ -427,12 +427,34 @@ Chapter 14 of the Standard, Process Sets and Groups.
      - no
      - Needs a 4.2 server.
 
-   * - :func:`PMIx_Group_construct`, :func:`PMIx_Group_destruct`,
-       :func:`PMIx_Group_invite`, :func:`PMIx_Group_join`,
-       :func:`PMIx_Group_leave`
-     - no
+   * - :func:`PMIx_Group_construct`, :func:`PMIx_Group_destruct`
+     - yes
      - Needs a 4.2 server.  MPI Sessions in Open MPI 5.0 and later
        are built on groups.
+
+   * - :func:`PMIx_Group_invite`, :func:`PMIx_Group_join`,
+       :func:`PMIx_Group_leave`
+     - no
+     - Needs a 4.2 server.
+
+A construct or destruct is an exchange among the shells that host the
+members, like a fence.  A construct returns the members, the
+:const:`PMIX_GROUP_INFO` and the keys of every member, and a context ID
+if :const:`PMIX_GROUP_ASSIGN_CONTEXT_ID` is set.  A context ID is unique
+in the job and is not used again.
+
+All members must enter the construct with the complete list of members.
+A construct with :const:`PMIX_GROUP_ADD_MEMBERS` or
+:const:`PMIX_GROUP_BOOTSTRAP`, or with members in a different
+namespace, fails with ``PMIX_ERR_NOT_SUPPORTED``.
+
+A 6.0 or later server sends a reply that a client before 6.0 misreads:
+the client gets the same context ID for every group.  The server
+therefore refuses such a group.  With a 6.x server, this is a group with
+:const:`PMIX_GROUP_INFO` from an older client.  With a 7.0 server, which
+does not show the difference, a context ID needs ``-o pmix.legacy=off``,
+which admits only 7.0 and later clients.  Thus, MPI Sessions in an Open
+MPI with a 5.0 client need a 4.2 or 5.0 server.
 
 Fabric Support
 --------------

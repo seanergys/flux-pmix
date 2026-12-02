@@ -89,11 +89,11 @@ OpenPMIx declares, so a feature is available only if the server's
 OpenPMIx has the callback, whatever the client's version.  flux-pmix
 implements what an MPI program needs to start, and every server
 version it builds against, 3.2 and later, has those callbacks.
-Groups and process sets, which MPI Sessions in Open MPI 5.0 and later
-are built on, would need a 4.2 server; session control, by which a
-scheduler pauses, resumes, or ends an allocation, 5.0; and resource
-blocks, 6.1.  :doc:`features` lists what flux-pmix implements and the
-server version each feature it does not implement would need.
+Groups, which MPI Sessions in Open MPI 5.0 and later are built on, need
+a 4.2 server.  Process sets would also need a 4.2 server; session
+control, by which a scheduler pauses, resumes, or ends an allocation,
+5.0; and resource blocks, 6.1.  :doc:`features` lists what flux-pmix
+implements and the server version each feature needs.
 
 The client version
 ------------------
@@ -281,8 +281,8 @@ Conclusions
 2. Expect the server, not the client, to limit features.  Spawn,
    allocation requests, and job control could be implemented on any
    supported server.  MPI Sessions, the MPI 4.0 feature that Open MPI
-   5.0 and later provide, are built on PMIx groups and process sets,
-   which need a 4.2 or later server; a site with an el9 server cannot
+   5.0 and later provide, are built on PMIx groups, which need a 4.2
+   or later server; a site with an el9 server cannot
    get them by any choice of client.
 
 3. Every pairing is expected to work, and the only known cost of a

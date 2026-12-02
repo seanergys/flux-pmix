@@ -33,7 +33,15 @@
 #include <string.h>
 #include <stdarg.h>
 
-#if !defined(MPI_VERSION) || MPI_VERSION < 4
+/* Open MPI 5 has Sessions, but its MPI_VERSION is 3.
+ */
+#if defined(OMPI_MAJOR_VERSION) && OMPI_MAJOR_VERSION >= 5
+#define HAVE_MPI_SESSIONS 1
+#elif defined(MPI_VERSION) && MPI_VERSION >= 4
+#define HAVE_MPI_SESSIONS 1
+#endif
+
+#if !HAVE_MPI_SESSIONS
 
 int main (int argc, char *argv[])
 {

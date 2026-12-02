@@ -25,6 +25,7 @@ check_PROGRAMS = \
 	requests \
 	query \
 	group \
+	pset \
 	topo \
 	mpi_version
 
@@ -84,6 +85,9 @@ query_LDADD = $(test_ldadd)
 
 group_SOURCES = group.c
 group_LDADD = $(test_ldadd)
+
+pset_SOURCES = pset.c
+pset_LDADD = $(test_ldadd)
 
 topo_SOURCES = topo.c
 topo_LDADD = $(test_ldadd) $(HWLOC_LIBS)

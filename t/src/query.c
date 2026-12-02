@@ -29,6 +29,9 @@
 #include "src/common/libutil/strlcpy.h"
 #include "log.h"
 
+#ifndef PMIX_PSET_NAME
+#define PMIX_PSET_NAME "pmix.pset.nm"
+#endif
 #ifndef PMIX_ERR_PARTIAL_SUCCESS
 #define PMIX_ERR_PARTIAL_SUCCESS PMIX_QUERY_PARTIAL_SUCCESS
 #endif
@@ -38,6 +41,9 @@ const char *opt_usage = "[OPTIONS] key [key...]";
 static struct optparse_option opts[] = {
     { .name = "refresh", .has_arg = 0,
       .usage = "Add the PMIX_QUERY_REFRESH_CACHE qualifier",
+    },
+    { .name = "pset", .has_arg = 1, .arginfo = "NAME",
+      .usage = "Add a PMIX_PSET_NAME qualifier",
     },
     { .name = "nspace", .has_arg = 1, .arginfo = "NAME",
       .usage = "Add a PMIX_NSPACE qualifier (. means this namespace)",
@@ -221,6 +227,13 @@ int main (int argc, char **argv)
             strlcpy (qual[nqual].key, PMIX_PROCID, sizeof (qual[nqual].key));
             qual[nqual].value.type = PMIX_PROC;
             qual[nqual].value.data.proc = &target;
+            nqual++;
+        }
+        if (optparse_hasopt (p, "pset")) {
+            strlcpy (qual[nqual].key, PMIX_PSET_NAME, sizeof (qual[nqual].key));
+            qual[nqual].value.type = PMIX_STRING;
+            qual[nqual].value.data.string
+                = (char *)optparse_get_str (p, "pset", NULL);
             nqual++;
         }
         if (optparse_hasopt (p, "nspace")) {

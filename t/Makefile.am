@@ -40,6 +40,7 @@ TESTSCRIPTS = \
 	t0014-version.t \
 	t0015-query.t \
 	t0016-group.t \
+	t0017-pset.t \
 	t1000-mpi-basic.t \
 	t1002-mpi-abort.t \
 	t1003-mpi-sessions.t

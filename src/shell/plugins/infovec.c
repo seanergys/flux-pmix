@@ -114,6 +114,22 @@ int infovec_set_u16 (struct infovec *iv, const char *key, uint16_t value)
     return 0;
 }
 
+int infovec_set_u8 (struct infovec *iv, const char *key, uint8_t value)
+{
+    pmix_info_t *info;
+
+    if (!iv || !key) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!(info = alloc_slot (iv)))
+        return -1;
+    strlcpy (info->key, key, sizeof (info->key));
+    info->value.type = PMIX_UINT8;
+    info->value.data.uint8 = value;
+    return 0;
+}
+
 int infovec_set_size (struct infovec *iv, const char *key, size_t value)
 {
     pmix_info_t *info;

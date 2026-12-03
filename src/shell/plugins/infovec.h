@@ -19,6 +19,7 @@ void infovec_destroy (struct infovec *iv);
 
 int infovec_set_u32 (struct infovec *iv, const char *key, uint32_t val);
 int infovec_set_u16 (struct infovec *iv, const char *key, uint16_t val);
+int infovec_set_u8 (struct infovec *iv, const char *key, uint8_t val);
 int infovec_set_str (struct infovec *iv, const char *key, const char *str);
 int infovec_set_str_new (struct infovec *iv, const char *key, char *str);
 int infovec_set_size (struct infovec *iv, const char *key, size_t val);

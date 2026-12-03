@@ -242,7 +242,12 @@ void arrays (void)
     ok (infovec_set_proc_table_new (iv, "table", table, 1) == 0,
         "infovec_set_proc_table_new works");
 
+    ok (infovec_set_u8 (iv, "u8", 200) == 0,
+        "infovec_set_u8 works");
+
     info = infovec_info (iv);
+    ok (info[4].value.type == PMIX_UINT8 && info[4].value.data.uint8 == 200,
+        "u8 has expected value");
     ok (info[0].value.type == PMIX_SIZE && info[0].value.data.size == 42,
         "size has expected value");
     cpy = info[1].value.data.darray->array;
@@ -260,6 +265,9 @@ void arrays (void)
         && info[3].value.data.darray->size == 1,
         "table has expected type and size");
 
+    errno = 0;
+    ok (infovec_set_u8 (NULL, "foo", 42) < 0 && errno == EINVAL,
+        "infovec_set_u8 iv=NULL fails with EINVAL");
     errno = 0;
     ok (infovec_set_size (NULL, "foo", 42) < 0 && errno == EINVAL,
         "infovec_set_size iv=NULL fails with EINVAL");

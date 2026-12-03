@@ -43,7 +43,8 @@ TESTSCRIPTS = \
 	t0017-pset.t \
 	t1000-mpi-basic.t \
 	t1002-mpi-abort.t \
-	t1003-mpi-sessions.t
+	t1003-mpi-sessions.t \
+	t1005-mpi-pset.t
 
 # make check runs these TAP tests directly (both scripts and programs)
 TESTS = \

@@ -34,6 +34,7 @@ check_PROGRAMS += \
 	mpi_hello \
 	mpi_abort \
 	mpi_pingpong \
+	mpi_pset \
 	mpi_sessions
 endif
 
@@ -103,6 +104,9 @@ mpi_sessions_LDADD = $(test_ldadd)
 
 mpi_abort_SOURCES = mpi_abort.c
 mpi_abort_LDADD = $(test_ldadd)
+
+mpi_pset_SOURCES = mpi_pset.c
+mpi_pset_LDADD = $(test_ldadd)
 
 mpi_pingpong_SOURCES = mpi_pingpong.c
 mpi_pingpong_LDADD = $(test_ldadd)

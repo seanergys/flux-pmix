@@ -18,6 +18,13 @@
 /* openpmix 3.2 does not have these keys, but a newer client can use them
  * in a query with a 3.2 server.
  */
+/* The openpmix of the DynRes project extends process sets for jobs that
+ * change while they run.  Its Open MPI needs these extensions to start.
+ */
+#if defined(PMIX_QUERY_LAUNCH_PSET) && defined(PMIX_QUERY_PSET_SOURCE_OP)
+#define HAVE_LAUNCH_PSET 1
+#endif
+
 #ifndef PMIX_PSET_NAME
 #define PMIX_PSET_NAME "pmix.pset.nm"
 #endif
@@ -65,6 +72,18 @@ int psets_count (struct psets *psets);
 /* Return a comma separated list of the names.  The caller must free it.
  */
 char *psets_names (struct psets *psets);
+
+#if HAVE_LAUNCH_PSET
+/* Return the name of the set that 'proc' was launched in, or NULL if there
+ * is none.
+ */
+const char *psets_launch (struct psets *psets, const pmix_proc_t *proc);
+
+/* Get the operation that made a set, PMIX_PSETOP_*.
+ * Return 0 on success, or -1 if there is no set with this name.
+ */
+int psets_source_op (struct psets *psets, const char *name, uint8_t *op);
+#endif
 
 /* Find a set by name.  Return 0 on success, or -1 if there is no set with
  * this name.  The members are valid until the next call to this module.

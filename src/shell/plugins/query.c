@@ -21,7 +21,8 @@
  * members of two process sets.  Then the entries for each query are in a
  * PMIX_QUERY_RESULTS array, which starts with the qualifiers of the query.
  * If there is one query, the entries are not in an array, because Open MPI
- * expects that.
+ * expects that.  The Open MPI of the DynRes project always expects the array,
+ * so that is what it gets if the server has the extensions of DynRes.
  *
  * The answers come from the data of this shell, with one exception.
  * PMIX_QUERY_PROC_TABLE has the pids and states of all tasks, so this
@@ -141,6 +142,20 @@ static const char *get_qualifier (const pmix_query_t *query, const char *key)
     }
     return NULL;
 }
+
+#if HAVE_LAUNCH_PSET
+/* Return the PMIX_PROCID qualifier, or NULL if it is not there.
+ */
+static const pmix_proc_t *get_proc_qualifier (const pmix_query_t *query)
+{
+    for (size_t i = 0; i < query->nqual; i++) {
+        if (!strcmp (query->qualifiers[i].key, PMIX_PROCID)
+            && query->qualifiers[i].value.type == PMIX_PROC)
+            return query->qualifiers[i].value.data.proc;
+    }
+    return NULL;
+}
+#endif
 
 /* Return the command of the job as a string.  The caller must free it.
  */
@@ -447,6 +462,23 @@ static int query_key (struct query_call *qc,
             return -1;
         return infovec_set_proc_array (iv, key, members, nmembers);
     }
+#if HAVE_LAUNCH_PSET
+    if (!strcmp (key, PMIX_QUERY_LAUNCH_PSET)) {
+        const pmix_proc_t *proc = get_proc_qualifier (query);
+
+        if (!(s = psets_launch (q->psets, proc ? proc : &qc->proc)))
+            return -1;
+        return infovec_set_str (iv, key, s);
+    }
+    if (!strcmp (key, PMIX_QUERY_PSET_SOURCE_OP)) {
+        uint8_t op;
+
+        if (!(s = get_qualifier (query, PMIX_PSET_NAME))
+            || psets_source_op (q->psets, s, &op) < 0)
+            return -1;
+        return infovec_set_u8 (iv, key, op);
+    }
+#endif
     if (!strcmp (key, PMIX_QUERY_NAMESPACES))
         return infovec_set_str (iv, key, q->nspace);
     if (!strcmp (key, PMIX_QUERY_NAMESPACE_INFO))
@@ -472,6 +504,10 @@ static const char *supported_keys[] = {
     PMIX_QUERY_NUM_PSETS,
     PMIX_QUERY_PSET_NAMES,
     PMIX_QUERY_PSET_MEMBERSHIP,
+#if HAVE_LAUNCH_PSET
+    PMIX_QUERY_LAUNCH_PSET,
+    PMIX_QUERY_PSET_SOURCE_OP,
+#endif
     PMIX_QUERY_NAMESPACES,
     PMIX_QUERY_NAMESPACE_INFO,
     PMIX_QUERY_LOCAL_PROC_TABLE,
@@ -529,6 +565,17 @@ error:
     return NULL;
 }
 
+/* Return true if the answer is in PMIX_QUERY_RESULTS arrays.
+ */
+static bool wrap_results (struct query_call *qc)
+{
+#if HAVE_LAUNCH_PSET
+    return true;
+#else
+    return qc->nqueries > 1;
+#endif
+}
+
 /* Look up all keys and answer the query.
  */
 static void query_answer (struct query_call *qc)
@@ -542,7 +589,7 @@ static void query_answer (struct query_call *qc)
         struct infovec *iv = qc->results;
         size_t found = 0;
 
-        if (qc->nqueries > 1 && !(iv = create_query_results (query))) {
+        if (wrap_results (qc) && !(iv = create_query_results (query))) {
             rc = PMIX_ERR_NOMEM;
             goto done;
         }
@@ -557,7 +604,7 @@ static void query_answer (struct query_call *qc)
                              query->keys[j]);
         }
         nfound += found;
-        if (qc->nqueries > 1
+        if (wrap_results (qc)
             && (found == 0
                 || infovec_set_infovec_new (qc->results,
                                             PMIX_QUERY_RESULTS,

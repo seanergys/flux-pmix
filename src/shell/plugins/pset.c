@@ -39,8 +39,17 @@
  *    ranks of an MPI group that is made from the set.
  *  - A member has a namespace and a rank.  It can be from another job.
  *  - A set can be empty.
- *  - The attrs object is sent to all shells with the set.  It can tell,
- *    for example, which operation made the set.  Nothing uses it now.
+ *  - The attrs object is sent to all shells with the set.  It tells which
+ *    operation made the set.
+ *
+ * With the openpmix of the DynRes project, the first set is the launch set.
+ * It has all tasks of the job, and its name is NSPACE/launch_set as in PRRTE.
+ * In the Open MPI of DynRes, mpi://WORLD is an alias for the set that the
+ * process was launched in, and MPI_Init() waits until it has the name.
+ * The attrs object has these keys:
+ *
+ *   op      (integer) the operation that made the set, PMIX_PSETOP_*
+ *   launch  (boolean) the members were launched with this set
  */
 
 #if HAVE_CONFIG_H
@@ -513,6 +522,54 @@ int psets_lookup (struct psets *psets,
     return 0;
 }
 
+#if HAVE_LAUNCH_PSET
+/* Add the set with all tasks of the job.  They were not added by a set
+ * operation while the job runs, which PMIX_PSETOP_NULL means.
+ */
+static int add_launch_set (struct psets *psets)
+{
+    char name[PMIX_MAX_NSLEN + 16];
+    json_t *runs = json_pack ("[[i i]]", 0, psets->total_nprocs);
+    json_t *attrs = json_pack ("{s:i s:b}",
+                               "op", PMIX_PSETOP_NULL,
+                               "launch", 1);
+    int rc = -1;
+
+    snprintf (name, sizeof (name), "%s/launch_set", psets->nspace);
+    if (runs && attrs && pset_add (psets, name, runs, attrs))
+        rc = 0;
+    json_decref (runs);
+    json_decref (attrs);
+    return rc;
+}
+
+const char *psets_launch (struct psets *psets, const pmix_proc_t *proc)
+{
+    for (struct pset *pset = psets->list; pset != NULL; pset = pset->next) {
+        if (!json_is_true (json_object_get (pset->attrs, "launch")))
+            continue;
+        for (size_t i = 0; i < pset->nmembers; i++) {
+            if (pset->members[i].rank == proc->rank
+                && !strcmp (pset->members[i].nspace, proc->nspace))
+                return pset->name;
+        }
+    }
+    return NULL;
+}
+
+int psets_source_op (struct psets *psets, const char *name, uint8_t *op)
+{
+    struct pset *pset;
+    json_t *o;
+
+    if (!(pset = pset_find (psets, name)))
+        return -1;
+    o = json_object_get (pset->attrs, "op");
+    *op = o ? json_integer_value (o) : PMIX_PSETOP_DEFINE;
+    return 0;
+}
+#endif // HAVE_LAUNCH_PSET
+
 /* Convert an idset string to an array of runs for pset_add().
  */
 static json_t *runs_from_idset (const char *s)
@@ -622,6 +679,10 @@ struct psets *psets_create (flux_shell_t *shell)
                             psets->nspace,
                             sizeof (psets->nspace)) < 0)
         goto error;
+#if HAVE_LAUNCH_PSET
+    if (add_launch_set (psets) < 0)
+        goto error;
+#endif
     if (parse_options (psets) < 0)
         goto error;
     if (psets->shell_rank == 0) {

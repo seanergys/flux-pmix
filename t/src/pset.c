@@ -169,7 +169,10 @@ static void query_members (char **names, int count)
     rc = PMIx_Query_info (queries, count, &results, &nresults);
     if (rc != PMIX_SUCCESS)
         log_msg_exit ("PMIx_Query_info: %s", PMIx_Error_string (rc));
-    if (count == 1) {
+    /* A server with the extensions of DynRes returns an array for each
+     * query, even if there is only one.
+     */
+    if (count == 1 && strcmp (results[0].key, PMIX_QUERY_RESULTS) != 0) {
         if (nresults != 1 || strcmp (results[0].key, PMIX_QUERY_PSET_MEMBERSHIP))
             log_msg_exit ("wrong results for one query");
         print_members ("query", names[0], results[0].value.data.darray);

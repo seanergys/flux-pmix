@@ -143,6 +143,9 @@ static void print_info (const pmix_info_t *info)
         case PMIX_UINT16:
             printf ("%s=%hu\n", info->key, (unsigned short)val->data.uint16);
             break;
+        case PMIX_UINT8:
+            printf ("%s=%u\n", info->key, (unsigned int)val->data.uint8);
+            break;
         case PMIX_DATA_ARRAY:
             print_array (info->key, val->data.darray);
             break;

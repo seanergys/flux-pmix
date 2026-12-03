@@ -25,7 +25,16 @@ esac
 
 test_under_flux 3
 
-test_expect_success 'a job without process sets has none' '
+# With the openpmix of the DynRes project, each job has a set with all tasks.
+if run_timeout 30 flux run -N1 -n1 ${QUERY} pmix.qry.keys 2>/dev/null |
+	grep -q pmix.qry.lpset; then
+	test_set_prereq LAUNCH_PSET
+	NBASE=1
+else
+	NBASE=0
+fi
+
+test_expect_success !LAUNCH_PSET 'a job without process sets has none' '
 	run_timeout 30 flux run -N1 -n1 ${QUERY} ${NUM} ${NAMES} >none.out &&
 	grep "^${NUM}=0$" none.out
 '
@@ -33,8 +42,8 @@ test_expect_success '2n4p sets from the command line are on all ranks' '
 	run_timeout 30 flux run -N2 -n4 \
 		-o pmix.pset.ocean=0-2 -o pmix.pset.ice=3 \
 		${QUERY} ${NUM} ${NAMES} >two.out &&
-	test $(grep -c "^${NUM}=2$" two.out) -eq 4 &&
-	test $(grep -c "^${NAMES}=ocean,ice$" two.out) -eq 4
+	test $(grep -c "^${NUM}=$((NBASE + 2))$" two.out) -eq 4 &&
+	test $(grep -c "^${NAMES}=\(.*/launch_set,\)*ocean,ice$" two.out) -eq 4
 '
 test_expect_success '2n4p members of a set' '
 	run_timeout 30 flux run -N2 -n4 \
@@ -89,6 +98,35 @@ test_expect_success CLIENT,SERVER '2n2p a name in use is an error' '
 test_expect_success CLIENT,SERVER '2n2p a rank that is not in the job is an error' '
 	run_timeout 30 flux run -N2 -n2 \
 		${PSET} --expect-error --targets=0,2 new
+'
+
+# The launch set.  Operation 0 is PMIX_PSETOP_NULL, and 11 is
+# PMIX_PSETOP_DEFINE.
+test_expect_success LAUNCH_PSET '2n4p each rank was launched in the launch set' '
+	run_timeout 30 flux run -N2 -n4 ${QUERY} pmix.qry.lpset >launch.out &&
+	test $(grep -c "^pmix.qry.lpset=.*/launch_set$" launch.out) -eq 4 &&
+	run_timeout 30 flux run -N2 -n4 ${QUERY} --proc=3 pmix.qry.lpset >rank.out &&
+	test $(grep -c "^pmix.qry.lpset=.*/launch_set$" rank.out) -eq 4
+'
+test_expect_success LAUNCH_PSET 'a rank that is not in the job has no launch set' '
+	run_timeout 30 flux run -N1 -n1 \
+		${QUERY} --expect=PMIX_ERR_NOT_FOUND --proc=1 pmix.qry.lpset
+'
+test_expect_success LAUNCH_PSET '2n4p members and operation of the launch set' '
+	cat >launch.sh <<-EOT &&
+	#!/bin/sh
+	name=\$(flux job id --to=f58 \$FLUX_JOB_ID)/launch_set
+	exec ${QUERY} --pset=\$name ${MEMBERS} pmix.qry.psetsop
+	EOT
+	chmod +x launch.sh &&
+	run_timeout 30 flux run -N2 -n4 ./launch.sh >members3.out &&
+	test $(grep -c "^${MEMBERS}=0,1,2,3$" members3.out) -eq 4 &&
+	test $(grep -c "^pmix.qry.psetsop=0$" members3.out) -eq 4
+'
+test_expect_success LAUNCH_PSET 'operation of a set from the command line' '
+	run_timeout 30 flux run -N1 -n1 -o pmix.pset.ocean=0 \
+		${QUERY} --pset=ocean pmix.qry.psetsop >op.out &&
+	grep "^pmix.qry.psetsop=11$" op.out
 '
 
 test_done

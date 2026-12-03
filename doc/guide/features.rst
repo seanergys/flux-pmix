@@ -333,8 +333,55 @@ Chapter 9 of the Standard, Publish/Lookup Operations.
      - Notes
 
    * - :func:`PMIx_Publish`, :func:`PMIx_Lookup`, :func:`PMIx_Unpublish`
-     - no
+     - yes
+     - :func:`MPI_Publish_name` in Open MPI uses these.
+
+   * - :const:`PMIX_RANGE`
+     - yes
+     - Except :const:`PMIX_RANGE_RM` and :const:`PMIX_RANGE_CUSTOM`.
+       See below for other jobs.
+
+   * - :const:`PMIX_PERSISTENCE`
+     - yes
      -
+
+   * - :const:`PMIX_WAIT`, :const:`PMIX_TIMEOUT`
+     - yes
+     - For a lookup.
+
+   * - :const:`PMIX_ACCESS_PERMISSIONS`
+     - no
+     - Only the user who runs the job can look up its data.
+
+Published data is in the Flux KVS.  With :const:`PMIX_RANGE_SESSION`,
+the default, or :const:`PMIX_RANGE_GLOBAL`, other jobs of the same Flux
+instance can look it up.  This needs access to the primary KVS namespace,
+which only the owner of the instance has.  Thus, jobs in a batch job or an
+allocation can exchange data, but jobs that a user submits directly to a
+system instance cannot.  Within a job, data with these ranges is always
+available.
+
+A key can be published once in each range.  If one of the keys in a
+:func:`PMIx_Publish` is in use, the call fails with
+``PMIX_ERR_DUPLICATE_KEY`` (``PMIX_EXISTS`` with a 3.x server) and
+publishes none of them.  A lookup finds
+all data for which :func:`PMIx_Publish` has returned, on any node.
+
+If only some of the keys are found, the status is
+``PMIX_ERR_PARTIAL_SUCCESS``.  Clients before 7.0 do not return the values
+in this case.  A 3.x server does not have this status.  It returns success
+and the values that were found.
+
+Data with :const:`PMIX_PERSIST_SESSION`, the default, remains in the KVS
+until the instance ends if other jobs can look it up.  Data that was
+unpublished is not visible, but its space in the KVS is not freed.  If a
+job shell is killed, it cannot remove the data that was meant for the
+lifetime of the process or job.
+
+A :const:`PMIX_PSET_NAME` in the directives means that the data belongs
+to this process set.  It is separate from other data with the same key,
+and only available in the job.  Publishing a key again for the same set
+replaces the value.  This is an extension to the Standard.
 
 Event Notification
 ------------------

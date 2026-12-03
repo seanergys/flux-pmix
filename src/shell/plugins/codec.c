@@ -411,6 +411,10 @@ json_t *codec_value_encode (const pmix_value_t *value)
         case PMIX_PROC: // pmix_proc_t *
             data = codec_proc_encode (value->data.proc);
             break;
+        case PMIX_BYTE_OBJECT: // pmix_byte_object_t
+            data = codec_data_encode (value->data.bo.bytes,
+                                      value->data.bo.size);
+            break;
         case PMIX_DATA_ARRAY: // pmix_data_array_t *
             data = codec_darray_encode (value->data.darray);
             break;
@@ -440,6 +444,9 @@ void codec_value_release (pmix_value_t *value)
             break;
         case PMIX_STRING:
             free (value->data.string);
+            break;
+        case PMIX_BYTE_OBJECT:
+            free (value->data.bo.bytes);
             break;
     }
 }
@@ -544,6 +551,15 @@ int codec_value_decode (json_t *o, pmix_value_t *value)
                 return -1;
             }
             value->data.proc = proc;
+            break;
+        }
+        case PMIX_BYTE_OBJECT: {
+            void *bytes;
+            size_t size;
+            if (codec_data_decode (data, &bytes, &size) < 0)
+                return -1;
+            value->data.bo.bytes = bytes;
+            value->data.bo.size = size;
             break;
         }
         case PMIX_DATA_ARRAY: {

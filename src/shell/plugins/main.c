@@ -54,6 +54,7 @@
 #include "query.h"
 #include "pset.h"
 #include "jobctl.h"
+#include "pubsub.h"
 #include "capture.h"
 #include "log.h"
 #include "topo.h"
@@ -78,6 +79,7 @@ struct px {
     struct query *query;
     struct psets *psets;
     struct jobctl *jobctl;
+    struct pubsub *pubsub;
     const char *wire;       // pmix.wire option, or NULL
     struct capture *capture;
     struct log *log;
@@ -116,6 +118,7 @@ static void px_destroy (struct px *px)
         query_destroy (px->query);
         jobctl_destroy (px->jobctl);
         psets_destroy (px->psets);
+        pubsub_destroy (px->pubsub);
         log_destroy (px->log);
         capture_destroy (px->capture);
         interthread_destroy (px->it);
@@ -840,6 +843,13 @@ static int px_init (flux_plugin_t *p,
         return -1;
     }
     server_callbacks.module.job_control = jobctl_server_cb;
+    if (!(px->pubsub = pubsub_create (shell, px->it))) {
+        shell_log_error ("could not create publish/lookup handler");
+        return -1;
+    }
+    server_callbacks.module.publish = pubsub_publish_server_cb;
+    server_callbacks.module.lookup = pubsub_lookup_server_cb;
+    server_callbacks.module.unpublish = pubsub_unpublish_server_cb;
     if (!(px->query = query_create (shell, px->it, px->psets))) {
         shell_log_error ("could not create query handler");
         return -1;
@@ -1182,6 +1192,26 @@ static int px_task_init (flux_plugin_t *p,
     return 0;
 }
 
+static int px_task_exit (flux_plugin_t *p,
+                         const char *topic,
+                         flux_plugin_arg_t *args,
+                         void *arg)
+{
+    flux_shell_t *shell;
+    struct px *px;
+    flux_shell_task_t *task;
+    int rank;
+
+    if (!(px = flux_plugin_aux_get (p, "px")))
+        return 0; // plugin disabled
+    if (!(shell = flux_plugin_get_shell (p))
+        || !(task = flux_shell_current_task (shell))
+        || flux_shell_task_info_unpack (task, "{s:i}", "rank", &rank) < 0)
+        return -1;
+    pubsub_task_exit (px->pubsub, rank);
+    return 0;
+}
+
 static int px_exit (flux_plugin_t *p,
                     const char *topic,
                     flux_plugin_arg_t *args,
@@ -1191,6 +1221,7 @@ static int px_exit (flux_plugin_t *p,
 
     if (!(px = flux_plugin_aux_get (p, "px")))
         return 0; // plugin disabled
+    pubsub_shell_exit (px->pubsub);
     log_summary (px->log);
     return 0;
 }
@@ -1200,6 +1231,7 @@ int flux_plugin_init (flux_plugin_t *p)
     if (flux_plugin_set_name (p, FLUX_SHELL_PLUGIN_NAME) < 0
         || flux_plugin_add_handler (p, "shell.init", px_init, NULL) < 0
         || flux_plugin_add_handler (p, "task.init",  px_task_init, NULL) < 0
+        || flux_plugin_add_handler (p, "task.exit",  px_task_exit, NULL) < 0
         || flux_plugin_add_handler (p, "shell.exit",  px_exit, NULL) < 0) {
         return -1;
     }

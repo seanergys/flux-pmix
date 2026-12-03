@@ -4,8 +4,10 @@
 /getkey
 /group
 /pset
+/pubsub
 /mpi_abort
 /mpi_hello
+/mpi_name
 /mpi_pingpong
 /mpi_pset
 /mpi_sessions

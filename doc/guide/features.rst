@@ -460,6 +460,16 @@ Chapter 14 of the Standard, Process Sets and Groups.
      - Needs a 4.2 server.  MPI Sessions in Open MPI 5.0 and later
        are built on groups.
 
+The OpenPMIx of the `DynRes project
+<https://gitlab.inria.fr/dynres/dyn-procs/openpmix>`_ extends process sets
+for jobs that change while they run.  If flux-pmix is built against it, each
+job has a set with all its ranks, :file:`{NAMESPACE}/launch_set`.  The server
+also answers :const:`PMIX_QUERY_LAUNCH_PSET` and
+:const:`PMIX_QUERY_PSET_SOURCE_OP`, and returns a
+:const:`PMIX_QUERY_RESULTS` array even for a call with one query.  Open MPI of
+this project needs all of this to start.  Its MPI Sessions also need
+``-o pmix.legacy=off``, as described below for a 7.0 server.
+
 A process set is a name for an ordered list of ranks.  It does not
 change, and no other set in the job can have the name.  A task that
 defines a set gets its answer when the servers on all nodes have the

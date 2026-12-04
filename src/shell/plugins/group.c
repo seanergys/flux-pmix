@@ -95,7 +95,6 @@ struct group {
     struct interthread *it;
     const struct taskmap *taskmap;
     int shell_rank;
-    int shell_size;
     char nspace[PMIX_MAX_NSLEN + 1]; // this job's namespace
     char key[32];               // this shell's jobdict key
     uint32_t ctxid_counter;     // next counter value if this shell leads
@@ -342,55 +341,26 @@ static struct idset *participants_create (struct group *grp,
                                           int *statusp)
 {
     struct idset *ids;
-    int status = PMIX_ERR_NOT_SUPPORTED;
 
-    if (gcall->nprocs == 0) {
-        *statusp = PMIX_ERR_BAD_PARAM;
+    *statusp = PMIX_ERR_NOMEM;
+    if (!(ids = idset_create (0, IDSET_FLAG_AUTOGROW)))
         return NULL;
-    }
-    if (!(ids = idset_create (0, IDSET_FLAG_AUTOGROW))) {
-        *statusp = PMIX_ERR_NOMEM;
-        return NULL;
-    }
     for (size_t i = 0; i < gcall->nprocs; i++) {
-        const pmix_proc_t *proc = &gcall->procs[i];
         int nodeid;
 
-        if (strcmp (proc->nspace, grp->nspace) != 0) {
-            shell_warn ("group %s: a member in another namespace"
-                        " is not supported",
-                        gcall->id);
+        if ((nodeid = taskmap_nodeid (grp->taskmap, gcall->procs[i].rank)) < 0
+            || idset_set (ids, nodeid) < 0)
             goto error;
-        }
-        if (proc->rank == PMIX_RANK_WILDCARD) {
-            if (idset_range_set (ids, 0, grp->shell_size - 1) < 0) {
-                status = PMIX_ERR_NOMEM;
-                goto error;
-            }
-            continue;
-        }
-        if ((nodeid = taskmap_nodeid (grp->taskmap, proc->rank)) < 0) {
-            shell_warn ("group %s names rank %u, which is not in the job",
-                        gcall->id,
-                        (unsigned int)proc->rank);
-            status = PMIX_ERR_BAD_PARAM;
-            goto error;
-        }
-        if (idset_set (ids, nodeid) < 0) {
-            status = PMIX_ERR_NOMEM;
-            goto error;
-        }
     }
     if (!idset_test (ids, grp->shell_rank)) {
         shell_warn ("group %s has no members on this shell", gcall->id);
-        status = PMIX_ERR_BAD_PARAM;
+        *statusp = PMIX_ERR_BAD_PARAM;
         goto error;
     }
     *statusp = PMIX_SUCCESS;
     return ids;
 error:
     idset_destroy (ids);
-    *statusp = status;
     return NULL;
 }
 
@@ -407,6 +377,63 @@ static char *tag_create (struct group *grp, struct group_call *gcall)
     tag = jobdict_tags_next (grp->tags, set);
     free (set);
     return tag;
+}
+
+/* Replace the wildcard rank in the list of members with all ranks of the
+ * job.  The order of the members does not change.
+ * Return PMIX_SUCCESS or an error.
+ */
+static int members_expand (struct group *grp, struct group_call *gcall)
+{
+    int ntasks = taskmap_total_ntasks (grp->taskmap);
+    struct idset *ids;
+    pmix_proc_t *procs = NULL;
+    size_t nprocs = 0;
+    int status = PMIX_ERR_NOMEM;
+
+    if (gcall->nprocs == 0)
+        return PMIX_ERR_BAD_PARAM;
+    if (!(ids = idset_create (0, IDSET_FLAG_AUTOGROW))
+        || !(procs = calloc (ntasks, sizeof (*procs))))
+        goto done;
+    for (size_t i = 0; i < gcall->nprocs; i++) {
+        const pmix_proc_t *proc = &gcall->procs[i];
+        bool wildcard = proc->rank == PMIX_RANK_WILDCARD;
+        pmix_rank_t first = wildcard ? 0 : proc->rank;
+        pmix_rank_t last = wildcard ? ntasks - 1 : proc->rank;
+
+        if (strcmp (proc->nspace, grp->nspace) != 0) {
+            shell_warn ("group %s: a member in another namespace"
+                        " is not supported",
+                        gcall->id);
+            status = PMIX_ERR_NOT_SUPPORTED;
+            goto done;
+        }
+        if (last >= ntasks) {
+            shell_warn ("group %s names rank %u, which is not in the job",
+                        gcall->id,
+                        (unsigned int)proc->rank);
+            status = PMIX_ERR_BAD_PARAM;
+            goto done;
+        }
+        for (pmix_rank_t rank = first; rank <= last; rank++) {
+            if (idset_test (ids, rank))
+                continue;
+            if (idset_set (ids, rank) < 0)
+                goto done;
+            procs[nprocs] = *proc;
+            procs[nprocs++].rank = rank;
+        }
+    }
+    free (gcall->procs);
+    gcall->procs = procs;
+    gcall->nprocs = nprocs;
+    procs = NULL;
+    status = PMIX_SUCCESS;
+done:
+    free (procs);
+    idset_destroy (ids);
+    return status;
 }
 
 static void group_shell_cb (const flux_msg_t *msg, void *arg)
@@ -464,6 +491,8 @@ static void group_shell_cb (const flux_msg_t *msg, void *arg)
         rc = PMIX_ERR_NOT_SUPPORTED;
         goto error;
     }
+    if ((rc = members_expand (grp, gcall)) != PMIX_SUCCESS)
+        goto error;
     /* openpmix has completed an operation over local members by itself.
      * It tells the host so that the host can track the group.
      */
@@ -644,10 +673,9 @@ struct group *group_create (flux_plugin_t *p, struct interthread *it, int k)
     if (!(grp->tags = jobdict_tags_create ()))
         goto error;
     if (flux_shell_info_unpack (shell,
-                                "{s:I s:i s:i}",
+                                "{s:I s:i}",
                                 "jobid", &id,
-                                "rank", &grp->shell_rank,
-                                "size", &grp->shell_size) < 0)
+                                "rank", &grp->shell_rank) < 0)
         goto error;
     /* The namespace is the jobid in F58, as in main.c.
      */

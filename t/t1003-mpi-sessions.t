@@ -7,8 +7,9 @@ Open MPI + PMIx groups.
 flux-core covers MPI sessions support in MPICH + PMI-1.2 + jobdict.
 
 Open MPI >= 5.0 makes each communicator with PMIx_Group_construct().
-It asks for a context ID.  flux-pmix implements groups only with an
-openpmix 4.2.4+ or 5.x server.
+It asks for a context ID.  flux-pmix implements groups with an openpmix
+4.2.4 or later server.  A 6.0 or later server needs a client of the same
+version or later, and a 7.0 server also -o pmix.legacy=off.
 
 MPICH >= 5 uses a PMIx fence over the ranks of the node roots to start
 a subset communicator only if:
@@ -46,8 +47,19 @@ ompi)
     4.2.[4-9]*|4.2.[1-9][0-9]*|4.[3-9]*|5.*)
         test_set_prereq OMPI
         ;;
+    6.*|7.*)
+        SERVER_MAJOR=${OPENPMIX_SERVER_VERSION%%.*}
+        CLIENT_MAJOR=$(${FLUX_BUILD_DIR}/t/src/version |
+            sed 's/^OpenPMIx //; s/\..*//')
+        if test $CLIENT_MAJOR -lt $SERVER_MAJOR; then
+            skip_all="skipping MPI Sessions tests - server openpmix is too new for this Open MPI"
+            test_done
+        fi
+        test $SERVER_MAJOR -ge 7 && GROUP_OPT="-o pmix.legacy=off"
+        test_set_prereq OMPI
+        ;;
     *)
-        skip_all="skipping MPI Sessions tests - Open MPI needs a 4.2.4+ or 5.x server for groups"
+        skip_all="skipping MPI Sessions tests - Open MPI needs a 4.2.4+ server for groups"
         test_done
         ;;
     esac
@@ -73,6 +85,12 @@ else
     test_set_prereq SUBSET_FENCE
 fi
 
+# Open MPI >= 6 cannot connect two shells on one host with tcp.  See
+# t1000-mpi-basic.t.
+if test $MPI_FLAVOR != ompi -o "${MPICH_MAJOR:-0}" -lt 6; then
+    test_set_prereq MULTINODE_TCP
+fi
+
 export MPIR_CVAR_PMI_DISABLE_GROUP=0
 
 test_under_flux 4
@@ -82,34 +100,42 @@ test_under_flux 4
 cleanup flux python ${SHARNESS_TEST_SRCDIR}/scripts/mpich_shm_cleanup.py
 
 test_expect_success 'MPI Sessions job runs on one node (n=2)' '
-	run_timeout 60 flux run -N1 -n2 ${SESSIONS} >one.out &&
+	run_timeout 60 flux run ${GROUP_OPT} -N1 -n2 ${SESSIONS} >one.out &&
 	grep "MPI Sessions test basic OK: size=2" one.out
 '
 
-test_expect_success 'MPI Sessions job runs across nodes (n=4)' '
-	run_timeout 60 flux run -N2 -n4 ${SESSIONS} >two.out &&
+test_expect_success MULTINODE_TCP 'MPI Sessions job runs across nodes (n=4)' '
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 ${SESSIONS} >two.out &&
 	grep "MPI Sessions test basic OK: size=4" two.out
 '
 
 # Each broker may have only 2 cores, so use n=3 for uneven nodes.
-test_expect_success 'MPI Sessions job runs with uneven nodes (n=3)' '
-	run_timeout 60 flux run -N2 -n3 ${SESSIONS} >three.out &&
+test_expect_success MULTINODE_TCP 'MPI Sessions job runs with uneven nodes (n=3)' '
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n3 ${SESSIONS} >three.out &&
 	grep "MPI Sessions test basic OK: size=3" three.out
 '
 
 # Each test checks every communicator with a ring of messages and an
 # allreduce.  See t/src/mpi_sessions.c.
 for test in subset-first overlap reuse intercomm split; do
-	test_expect_success "MPI Sessions $test runs across nodes (n=4)" "
-		run_timeout 60 flux run -N2 -n4 ${SESSIONS} $test >$test.out &&
+	test_expect_success MULTINODE_TCP "MPI Sessions $test runs across nodes (n=4)" "
+		run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 ${SESSIONS} $test >$test.out &&
 		grep 'MPI Sessions test $test OK: size=4' $test.out
 	"
 done
 
+# openpmix finds the groups in progress on a node by the ID only.  Thus,
+# groups with the same ID and other members must not be on one node at the
+# same time.  Use one rank on each node.
+test_expect_success MULTINODE_TCP 'MPI Sessions star runs across nodes (n=4)' '
+	run_timeout 60 flux run ${GROUP_OPT} -N4 -n4 ${SESSIONS} star >star.out &&
+	grep "MPI Sessions test star OK: size=4" star.out
+'
+
 # Four shells with tree fanout 2 give each exchange an interior node.
 # The overlap test has three groups in progress at a time.
-test_expect_success 'MPI Sessions overlap runs over four nodes with k=2' '
-	run_timeout 60 flux run -N4 -n7 -o pmix.exchange.k=2 \
+test_expect_success MULTINODE_TCP 'MPI Sessions overlap runs over four nodes with k=2' '
+	run_timeout 60 flux run ${GROUP_OPT} -N4 -n7 -o pmix.exchange.k=2 \
 		${SESSIONS} overlap >k2.out &&
 	grep "MPI Sessions test overlap OK: size=7" k2.out
 '
@@ -120,8 +146,8 @@ test_expect_success 'MPI Sessions overlap runs over four nodes with k=2' '
 # context ID has 1 in the high 32 bits.  The WORLD group gets the first
 # counter value.  The even and odd subsets are built in turn, and each
 # gets the next value.
-test_expect_success OMPI 'each communicator is a group exchange on each shell' '
-	run_timeout 60 flux run -N2 -n4 -overbose=2 ${SESSIONS} \
+test_expect_success OMPI,MULTINODE_TCP 'each communicator is a group exchange on each shell' '
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 -overbose=2 ${SESSIONS} \
 		2>ompi.err >ompi.out &&
 	grep "MPI Sessions test basic OK: size=4" ompi.out &&
 	for shell in 0 1; do
@@ -132,7 +158,7 @@ test_expect_success OMPI 'each communicator is a group exchange on each shell' '
 		return 1
 	done
 '
-test_expect_success OMPI 'the shells agree on each context ID' '
+test_expect_success OMPI,MULTINODE_TCP 'the shells agree on each context ID' '
 	for group in world even odd-reversed; do
 		grep "flux-shell\[0\].*group flux.sessions.$group-.* context ID" ompi.err \
 			| sed "s/.*context ID //" >id0.$group &&
@@ -143,7 +169,7 @@ test_expect_success OMPI 'the shells agree on each context ID' '
 		return 1
 	done
 '
-test_expect_success OMPI 'the groups get different context IDs' '
+test_expect_success OMPI,MULTINODE_TCP 'the groups get different context IDs' '
 	cat id0.world id0.even id0.odd-reversed >ids &&
 	test $(sort -u ids | wc -l) -eq 3 &&
 	test_must_fail grep -x 0x0 ids &&
@@ -152,14 +178,14 @@ test_expect_success OMPI 'the groups get different context IDs' '
 # A group with members on one shell only is still exchanged, since
 # Open MPI asks for a context ID.  Its leader is that shell.
 test_expect_success OMPI 'a group on one shell has a context ID of that shell' '
-	run_timeout 60 flux run -N1 -n2 -overbose=2 ${SESSIONS} \
+	run_timeout 60 flux run ${GROUP_OPT} -N1 -n2 -overbose=2 ${SESSIONS} \
 		2>one.err >one.out &&
 	grep "flux-shell\[0\].*group flux.sessions.world-.* context ID 0x100000000$" one.err
 '
 # With block placement, ranks 2-3 are on shell 1.  The first group has
 # no members on shell 0, so shell 1 leads and shell 0 takes no part.
-test_expect_success OMPI 'a subset first is led by its lowest shell' '
-	run_timeout 60 flux run -N2 -n4 -overbose=2 ${SESSIONS} subset-first \
+test_expect_success OMPI,MULTINODE_TCP 'a subset first is led by its lowest shell' '
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 -overbose=2 ${SESSIONS} subset-first \
 		2>first.err >first.out &&
 	grep "flux-shell\[1\].*group flux.sessions.upper-.* context ID 0x200000000$" first.err &&
 	test_must_fail grep "flux-shell\[0\].*flux.sessions.upper-" first.err
@@ -167,8 +193,8 @@ test_expect_success OMPI 'a subset first is led by its lowest shell' '
 # Twenty communicators with one stringtag.  Open MPI makes a group ID
 # for each from the stringtag and a counter, and the leader takes the
 # next counter value for each.
-test_expect_success OMPI 'reuse of a stringtag gets a new context ID each time' '
-	run_timeout 60 flux run -N2 -n4 -overbose=2 ${SESSIONS} reuse \
+test_expect_success OMPI,MULTINODE_TCP 'reuse of a stringtag gets a new context ID each time' '
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 -overbose=2 ${SESSIONS} reuse \
 		2>reuse.err >reuse.out &&
 	grep "flux-shell\[0\].*group flux.sessions.reuse-.* context ID" reuse.err \
 		| sed "s/.*context ID //" >reuse.ids &&
@@ -182,7 +208,7 @@ test_expect_success OMPI 'reuse of a stringtag gets a new context ID each time' 
 # the ranks of the node roots.  With -N2 -n4 and block placement,
 # these ranks are 0 and 2, so the tag is 0,2:0.
 test_expect_success MPICH 'the WORLD bootstrap is the first fence on each shell' '
-	run_timeout 60 flux run -N2 -n4 -overbose=2 ${SESSIONS} \
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 -overbose=2 ${SESSIONS} \
 		2>trace.err >trace.out &&
 	grep "MPI Sessions test basic OK: size=4" trace.out &&
 	grep -E "flux-shell\[0\].*completed pmix exchange (all|0,2):0:" \
@@ -210,7 +236,7 @@ test_expect_success SUBSET_FENCE 'descending odd subset fenced on both shells' '
 # though shell 0 hosts no member.  The upper ranks are on one node, so
 # ch4 does no fence of its own for them.
 test_expect_success SUBSET_FENCE 'a subset first fences over the node roots of the job' '
-	run_timeout 60 flux run -N2 -n4 -overbose=2 ${SESSIONS} subset-first \
+	run_timeout 60 flux run ${GROUP_OPT} -N2 -n4 -overbose=2 ${SESSIONS} subset-first \
 		2>first.err >first.out &&
 	grep "MPI Sessions test subset-first OK: size=4" first.out &&
 	grep "flux-shell\[0\].*completed pmix exchange 0,2:0:" first.err &&

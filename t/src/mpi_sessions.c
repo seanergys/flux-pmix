@@ -26,6 +26,9 @@
  *   overlap       Groups that overlap, built in a different order on
  *                 different ranks.
  *   reuse         One stringtag, created and freed many times.
+ *   star          One stringtag for rank 0 with each other rank in turn.
+ *                 Open MPI uses the same group ID for all of them, with
+ *                 other members each time.
  *   intercomm     MPI_Intercomm_create_from_groups() over even and
  *                 odd ranks.
  *   split         MPI_Comm_split() and MPI_Comm_dup() of a session
@@ -307,6 +310,14 @@ static void test_reuse (MPI_Group world_group, int size)
         subset_test (world_group, n, ranks, "reuse");
 }
 
+static void test_star (MPI_Group world_group, int size)
+{
+    for (int r = 1; r < size; r++) {
+        int ranks[2] = { 0, r };
+        subset_test (world_group, 2, ranks, "star");
+    }
+}
+
 static void test_intercomm (MPI_Group world_group, int size)
 {
     int evens[size], odds[size];
@@ -389,6 +400,7 @@ static const struct test tests[] = {
     { "subset-first", test_subset_first },
     { "overlap", test_overlap },
     { "reuse", test_reuse },
+    { "star", test_star },
     { "intercomm", test_intercomm },
     { "split", test_split },
     { NULL, NULL },

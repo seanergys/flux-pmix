@@ -428,7 +428,7 @@ Chapter 14 of the Standard, Process Sets and Groups.
 
    * - :func:`PMIx_Group_construct`, :func:`PMIx_Group_destruct`
      - partial
-     - With a 4.2.4+ or 5.0 server.  The members must be in one job.
+     - Needs a 4.2.4 server.  The members must be in one job.
        Assigns a context ID on request.  Does not honor
        ``PMIX_TIMEOUT``.
 
@@ -439,9 +439,20 @@ Chapter 14 of the Standard, Process Sets and Groups.
 
 Open MPI 5.0 and later make each communicator with a group construct,
 for example in ``MPI_Comm_create_from_group()``.  It asks for a context
-ID.  The ID is unique within the job.  A 6.0 or later server uses
-another group protocol, which flux-pmix does not implement.  There a
-group construct fails with ``PMIX_ERR_NOT_SUPPORTED``.
+ID.  The ID is unique within the job.
+
+All members must enter the construct with the complete list of members.
+A construct with :const:`PMIX_GROUP_ADD_MEMBERS` or
+:const:`PMIX_GROUP_BOOTSTRAP`, or with members in a different
+namespace, fails with ``PMIX_ERR_NOT_SUPPORTED``.
+
+A 6.0 or later server sends a reply that a client before 6.0 misreads:
+the client gets the same context ID for every group.  The server
+therefore refuses such a group.  With a 6.x server, this is a group with
+:const:`PMIX_GROUP_INFO` from an older client.  With a 7.0 server, which
+does not show the difference, a context ID needs ``-o pmix.legacy=off``,
+which admits only 7.0 and later clients.  Thus, MPI Sessions in an Open
+MPI with a 5.0 client need a 4.2.4+ or 5.0 server.
 
 Fabric Support
 --------------

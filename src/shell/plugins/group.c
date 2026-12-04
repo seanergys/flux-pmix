@@ -24,8 +24,10 @@
  * A group operation is an exchange on a jobdict, as in fence.c.  The
  * shell puts its blob under a key named for its rank.  Then it enters
  * an exchange among the shells that host the members.  The tag is the
- * operation, the group ID, and a sequence number for that ID.  Thus,
- * the tags agree on all shells.
+ * operation, the group ID, the ranks of the members, and a sequence number
+ * for these.  The ranks are necessary because an ID can be used again with
+ * other members.  A shell that hosts only some of them would count
+ * differently than the others.  Thus, the tags agree on all shells.
  *
  * Context ID
  * ----------
@@ -48,6 +50,9 @@
  * - Invite, join, and leave are not supported.  openpmix implements
  *   them without the group callback in these versions.
  * - PMIX_TIMEOUT is not supported.
+ * - openpmix finds the operations in progress on a node by the group ID
+ *   only.  Thus, two groups with the same ID and different members must not
+ *   have members on the same node at the same time.
  */
 
 #if HAVE_CONFIG_H
@@ -80,6 +85,7 @@ struct group_call {
     char *id;
     pmix_proc_t *procs;
     size_t nprocs;
+    char *ranks;                // encoded idset of the members
     bool assign_ctxid;
     bool local_only;
     pmix_info_cbfunc_t cbfunc;
@@ -128,6 +134,7 @@ static void group_call_destroy (void *arg)
         int saved_errno = errno;
         free (gcall->id);
         free (gcall->procs);
+        free (gcall->ranks);
         free (gcall->tag);
         infovec_destroy (gcall->results);
         free (gcall);
@@ -364,24 +371,24 @@ error:
     return NULL;
 }
 
-/* Create the exchange tag.  Operations on one group ID occur in the
- * same order on all shells.
+/* Create the exchange tag.  Operations on one group ID with the same
+ * members occur in the same order on all shells.
  */
 static char *tag_create (struct group *grp, struct group_call *gcall)
 {
-    char *set;
+    char *name;
     char *tag;
 
-    if (asprintf (&set, "%s:%s", op_name (gcall->op), gcall->id) < 0)
+    if (asprintf (&name, "%s:%s", op_name (gcall->op), gcall->id) < 0)
         return NULL;
-    tag = jobdict_tags_next (grp->tags, set);
-    free (set);
+    tag = jobdict_tags_next_named (grp->tags, name, gcall->ranks);
+    free (name);
     return tag;
 }
 
 /* Replace the wildcard rank in the list of members with all ranks of the
- * job.  The order of the members does not change.
- * Return PMIX_SUCCESS or an error.
+ * job, and encode the set of ranks for the tag.  The order of the members
+ * does not change.  Return PMIX_SUCCESS or an error.
  */
 static int members_expand (struct group *grp, struct group_call *gcall)
 {
@@ -425,6 +432,8 @@ static int members_expand (struct group *grp, struct group_call *gcall)
             procs[nprocs++].rank = rank;
         }
     }
+    if (!(gcall->ranks = idset_encode (ids, IDSET_FLAG_RANGE)))
+        goto done;
     free (gcall->procs);
     gcall->procs = procs;
     gcall->nprocs = nprocs;

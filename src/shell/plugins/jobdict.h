@@ -40,6 +40,13 @@ void jobdict_tags_destroy (struct jobdict_tags *tags);
  */
 char *jobdict_tags_next (struct jobdict_tags *tags, const char *set);
 
+/* Like jobdict_tags_next(), but the sequence belongs to name and set, and
+ * the tag starts with name.  The name is not hashed.
+ */
+char *jobdict_tags_next_named (struct jobdict_tags *tags,
+                               const char *name,
+                               const char *set);
+
 #endif // _PX_JOBDICT_H
 
 // vi:ts=4 sw=4 expandtab

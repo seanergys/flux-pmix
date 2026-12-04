@@ -154,20 +154,50 @@ static uint64_t hash_str (const char *s)
  * tag only if their sets have the same hash and their sequence numbers
  * are equal.
  */
-char *jobdict_tags_next (struct jobdict_tags *tags, const char *set)
+static char *tag_create (const char *prefix, const char *set, int seq)
 {
     char *tag;
-    int seq;
     int rc;
+
+    if (strlen (set) <= TAG_SET_MAX)
+        rc = asprintf (&tag, "%s%s:%d", prefix, set, seq);
+    else
+        rc = asprintf (&tag,
+                       "%s#%016" PRIx64 ":%d",
+                       prefix,
+                       hash_str (set),
+                       seq);
+    if (rc < 0)
+        return NULL;
+    return tag;
+}
+
+char *jobdict_tags_next (struct jobdict_tags *tags, const char *set)
+{
+    int seq;
 
     if ((seq = seq_next (tags, set)) < 0)
         return NULL;
-    if (strlen (set) <= TAG_SET_MAX)
-        rc = asprintf (&tag, "%s:%d", set, seq);
-    else
-        rc = asprintf (&tag, "#%016" PRIx64 ":%d", hash_str (set), seq);
-    if (rc < 0)
+    return tag_create ("", set, seq);
+}
+
+char *jobdict_tags_next_named (struct jobdict_tags *tags,
+                               const char *name,
+                               const char *set)
+{
+    char *key;
+    char *prefix = NULL;
+    char *tag = NULL;
+    int seq;
+
+    if (asprintf (&key, "%s:%s", name, set) < 0)
         return NULL;
+    if (asprintf (&prefix, "%s:", name) < 0)
+        prefix = NULL;
+    else if ((seq = seq_next (tags, key)) >= 0)
+        tag = tag_create (prefix, set, seq);
+    free (prefix);
+    free (key);
     return tag;
 }
 

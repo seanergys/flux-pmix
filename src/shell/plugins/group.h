@@ -11,16 +11,15 @@
 #ifndef _PX_GROUP_H
 #define _PX_GROUP_H
 
+#include <stdbool.h>
 #include <pmix.h>
 #include <pmix_server.h>
 #include "interthread.h"
 
-/* The group callback is implemented for the protocol of openpmix
- * 4.2.4 and later 4.x servers, and 5.x servers.  An older server does
- * not give the membership to the client.  The 6.x and later servers
- * use another protocol.
+/* The group callback needs an openpmix 4.2.4 server.  An older server does
+ * not give the membership to the client.
  */
-#if PMIX_NUMERIC_VERSION >= 0x00040204 && PMIX_VERSION_MAJOR < 6
+#if PMIX_NUMERIC_VERSION >= 0x00040204
 #define HAVE_PMIX_GROUP 1
 #endif
 
@@ -29,9 +28,13 @@
 /* Create the context for group_server_cb().
  * This creates a jobdict named "pmix-group" with exchange tree fanout k.
  * A k of 0 selects the jobdict default.  Call this at shell.init.
+ * If assign_ok is false, refuse to assign context IDs.  See group.c.
  * N.B. The pmix thread must not be running during create or destroy.
  */
-struct group *group_create (flux_plugin_t *p, struct interthread *it, int k);
+struct group *group_create (flux_plugin_t *p,
+                            struct interthread *it,
+                            int k,
+                            bool assign_ok);
 void group_destroy (struct group *grp);
 
 /* Server group callback registered with PMIx_server_init().

@@ -827,13 +827,6 @@ static int px_init (flux_plugin_t *p,
         return -1;
     }
     server_callbacks.module.direct_modex = dmodex_server_cb;
-#ifdef HAVE_PMIX_GROUP
-    if (!(px->group = group_create (p, px->it, exchange_k))) {
-        shell_log_error ("could not create group handler");
-        return -1;
-    }
-    server_callbacks.module.group = group_server_cb;
-#endif
     if (!(px->query = query_create (shell, px->it))) {
         shell_log_error ("could not create query handler");
         return -1;
@@ -932,6 +925,17 @@ static int px_init (flux_plugin_t *p,
                          strerror (errno));
         return -1;
     }
+#ifdef HAVE_PMIX_GROUP
+    /* A client before 6.0 misreads the context ID of a group.  With
+     * openpmix 7.0, only pmix.legacy=off keeps it out.  See group.c.
+     */
+    bool assign_ok = runtime_major () < 7 || !strcmp (legacy, "off");
+    if (!(px->group = group_create (p, px->it, exchange_k, assign_ok))) {
+        shell_log_error ("could not create group handler");
+        return -1;
+    }
+    server_callbacks.module.group = group_server_cb;
+#endif
     if (store && setenv ("PMIX_MCA_gds", store, 1) < 0) {
         shell_log_error ("setenv PMIX_MCA_gds: %s", strerror (errno));
         return -1;

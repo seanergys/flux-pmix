@@ -53,6 +53,8 @@
  * - openpmix finds the operations in progress on a node by the group ID
  *   only.  Thus, two groups with the same ID and different members must not
  *   have members on the same node at the same time.
+ * - All members must enter the construct with the complete list of
+ *   members.  PMIX_GROUP_ADD_MEMBERS and PMIX_GROUP_BOOTSTRAP are refused.
  */
 
 #if HAVE_CONFIG_H
@@ -452,6 +454,7 @@ static void group_shell_cb (const flux_msg_t *msg, void *arg)
     int assign_ctxid;
     int local_only;
     const char *id;
+    const char *unsupported;
     json_t *xprocs;
     json_t *xdata;
     json_t *xcbfunc;
@@ -468,9 +471,10 @@ static void group_shell_cb (const flux_msg_t *msg, void *arg)
      */
     if (!(gcall = group_call_create ())
         || flux_msg_unpack (msg,
-                            "{s:i s:s s:o s:b s:b s:o s:o s:o}",
+                            "{s:i s:s s:s s:o s:b s:b s:o s:o s:o}",
                             "op", &op,
                             "id", &id,
+                            "unsupported", &unsupported,
                             "procs", &xprocs,
                             "assign_ctxid", &assign_ctxid,
                             "local_only", &local_only,
@@ -497,6 +501,11 @@ static void group_shell_cb (const flux_msg_t *msg, void *arg)
     }
     if (op != PMIX_GROUP_CONSTRUCT && op != PMIX_GROUP_DESTRUCT) {
         shell_warn ("group %s: unknown operation %d", gcall->id, op);
+        rc = PMIX_ERR_NOT_SUPPORTED;
+        goto error;
+    }
+    if (strlen (unsupported) > 0) {
+        shell_warn ("group %s: %s is not supported", gcall->id, unsupported);
         rc = PMIX_ERR_NOT_SUPPORTED;
         goto error;
     }
@@ -600,6 +609,7 @@ pmix_status_t group_server_cb (pmix_group_operation_t op,
     struct group *grp = global_group_ctx;
     bool assign_ctxid = false;
     bool local_only = false;
+    const char *unsupported = "";
     const void *data = NULL;
     size_t ndata = 0;
     json_t *xprocs = NULL;
@@ -619,6 +629,12 @@ pmix_status_t group_server_cb (pmix_group_operation_t op,
             data = info->value.data.bo.bytes;
             ndata = info->value.data.bo.size;
         }
+        else if (PMIX_CHECK_KEY (info, PMIX_GROUP_ADD_MEMBERS)
+#ifdef PMIX_GROUP_BOOTSTRAP
+                 || PMIX_CHECK_KEY (info, PMIX_GROUP_BOOTSTRAP)
+#endif
+                 )
+            unsupported = info->key;
     }
     /* openpmix has destructed a group of local members by itself.  It
      * tells the host so that the host can track the group.  The host
@@ -628,15 +644,19 @@ pmix_status_t group_server_cb (pmix_group_operation_t op,
      */
     if (op == PMIX_GROUP_DESTRUCT && local_only)
         return PMIX_OPERATION_SUCCEEDED;
+    /* N.B. The shell thread refuses what is not supported.  An openpmix 4.x
+     * server does not answer the client if this function returns an error.
+     */
     if (!(xprocs = codec_proc_array_encode (procs, nprocs))
         || !(xdata = codec_data_encode (data, ndata))
         || !(xcbfunc = codec_pointer_encode (cbfunc))
         || !(xcbdata = codec_pointer_encode (cbdata))
         || interthread_send_pack (grp->it,
                                   "group_upcall",
-                                  "{s:i s:s s:O s:b s:b s:O s:O s:O}",
+                                  "{s:i s:s s:s s:O s:b s:b s:O s:O s:O}",
                                   "op", (int)op,
                                   "id", id,
+                                  "unsupported", unsupported,
                                   "procs", xprocs,
                                   "assign_ctxid", assign_ctxid,
                                   "local_only", local_only,

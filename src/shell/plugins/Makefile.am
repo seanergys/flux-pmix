@@ -40,6 +40,8 @@ pmix_la_SOURCES = \
 	pset.c \
 	jobctl.h \
 	jobctl.c \
+	pubsub.h \
+	pubsub.c \
 	capture.h \
 	capture.c \
 	log.h \

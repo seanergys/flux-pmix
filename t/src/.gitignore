@@ -4,8 +4,10 @@
 /dmodex
 /getkey
 /pset
+/pubsub
 /mpi_abort
 /mpi_hello
+/mpi_name
 /mpi_pingpong
 /mpi_sessions
 /mpi_version
